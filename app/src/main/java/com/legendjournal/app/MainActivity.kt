@@ -2,6 +2,7 @@ package com.legendjournal.app
 
 import android.app.TimePickerDialog
 import android.os.Bundle
+import android.os.SystemClock
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
@@ -32,20 +33,44 @@ import java.time.LocalTime
 @OptIn(ExperimentalCoroutinesApi::class)
 internal val writer = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
 
+// Counts how often the app left the screen. The focus timer watches this.
+internal val timesLeft = mutableIntStateOf(0)
+
 class MainActivity : ComponentActivity() {
+    private var locked by mutableStateOf(false)
+    private var stoppedAt = 0L
+
+    override fun onStop() {
+        super.onStop()
+        timesLeft.intValue++
+        stoppedAt = SystemClock.elapsedRealtime()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        // A 30 second grace period, so file pickers and the installer do not lock you out.
+        if (stoppedAt > 0 && SystemClock.elapsedRealtime() - stoppedAt > 30_000 && Pin.isSet(this)) locked = true
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        locked = Pin.isSet(this)
+        var opened = !locked
         enableEdgeToEdge()
         if (android.os.Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"), 1)
         val app = applicationContext
         writer.launch { Reminders.schedule(app) }
-        val startTab = if (intent.getBooleanExtra("prayer", false)) 3 else 0
+        val startTab = if (intent.getBooleanExtra("prayer", false)) 4 else 0
         val dao = Db.get(this).dao()
         val gold = Color(0xFFD4AF37)
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(primary = gold, onPrimary = Color.Black,
                 background = Color(0xFF101018), surface = Color(0xFF1A1A24))) {
-                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { App(dao, startTab) }
+                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                    var unlocked by remember { mutableStateOf(opened) }
+                    if (unlocked) App(dao, startTab)
+                    if (locked) LockScreen { locked = false; unlocked = true; opened = true }
+                }
             }
         }
     }
@@ -64,14 +89,15 @@ class MainActivity : ComponentActivity() {
             TextButton({ day = LocalDate.parse(day).plusDays(1).toString() }) { Text("▶") }
         }
         ScrollableTabRow(tab, edgePadding = 0.dp) {
-            listOf("Timeline", "Journal", "Reflect", "Prayers", "Settings").forEachIndexed { i, name ->
+            listOf("Timeline", "Journal", "Reflect", "Traits", "Prayers", "Settings").forEachIndexed { i, name ->
                 Tab(tab == i, { tab = i }, text = { Text(name) })
             }
         }
         key(day, tab) {
             when (tab) { 0 -> Timeline(dao, day); 1 -> Journal(dao, day)
                 2 -> Reflect(dao, day)
-                3 -> Prayers(dao, { day = LocalDate.now().toString(); tab = 2 }) { day = LocalDate.now().minusDays(1).toString(); tab = 0 }
+                3 -> Traits(dao, day)
+                4 -> Prayers(dao, { day = LocalDate.now().toString(); tab = 2 }) { day = LocalDate.now().minusDays(1).toString(); tab = 0 }
                 else -> SettingsPage(dao) }
         }
     }
@@ -175,9 +201,12 @@ class MainActivity : ComponentActivity() {
     val load = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) file("Backup imported.") { context.contentResolver.openInputStream(uri)!!.use { restore(dao, it.reader().readText()) } }
     }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
     Text("Version ${BuildConfig.VERSION_NAME}")
     BigButton("Check for update", Modifier.fillMaxWidth()) { scope.launch { update(context) { status = it } } }
     BigButton("Export backup", Modifier.fillMaxWidth()) { save.launch("legend-journal-${LocalDate.now()}.json") }
     BigButton("Import backup", Modifier.fillMaxWidth()) { load.launch(arrayOf("*/*")) }
     Text(status)
+    LockSettings()
+    }
 }
