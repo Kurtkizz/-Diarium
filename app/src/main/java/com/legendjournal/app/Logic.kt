@@ -35,6 +35,7 @@ fun clock(minute: Int): String {
 fun export(dao: JournalDao): String = JSONObject()
     .put("entries", JSONArray(dao.allEntries().map { JSONObject().put("date", it.date).put("minute", it.minute).put("text", it.text) }))
     .put("pages", JSONArray(dao.allPages().map { JSONObject().put("date", it.date).put("text", it.text) }))
+    .put("settings", JSONArray(dao.allSettings().map { JSONObject().put("name", it.name).put("content", it.content) }))
     .toString(2)
 
 /** Adds what is missing. It never deletes, and never replaces a page you already wrote. */
@@ -45,6 +46,11 @@ fun restore(dao: JournalDao, json: String) {
     for (i in 0 until entries.length()) entries.getJSONObject(i).let {
         val e = Entry(date = it.getString("date"), minute = it.getInt("minute"), text = it.getString("text"))
         if (Triple(e.date, e.minute, e.text) !in have) dao.save(e)
+    }
+    root.optJSONArray("settings")?.let { list ->
+        for (i in 0 until list.length()) list.getJSONObject(i).let {
+            if (dao.setting(it.getString("name")) == null) dao.save(Setting(it.getString("name"), it.getString("content")))
+        }
     }
     val pages = root.getJSONArray("pages")
     for (i in 0 until pages.length()) pages.getJSONObject(i).let {
