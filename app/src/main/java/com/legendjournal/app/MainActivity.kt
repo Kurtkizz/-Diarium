@@ -30,7 +30,7 @@ import java.time.LocalTime
 
 // One writer at a time, so saves happen in the order you typed.
 @OptIn(ExperimentalCoroutinesApi::class)
-private val writer = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
+internal val writer = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -39,7 +39,7 @@ class MainActivity : ComponentActivity() {
         if (android.os.Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"), 1)
         val app = applicationContext
         writer.launch { Reminders.schedule(app) }
-        val startTab = if (intent.getBooleanExtra("prayer", false)) 2 else 0
+        val startTab = if (intent.getBooleanExtra("prayer", false)) 3 else 0
         val dao = Db.get(this).dao()
         val gold = Color(0xFFD4AF37)
         setContent {
@@ -63,14 +63,15 @@ class MainActivity : ComponentActivity() {
             Text(if (day == LocalDate.now().toString()) "Today, $day" else day, Modifier.weight(1f))
             TextButton({ day = LocalDate.parse(day).plusDays(1).toString() }) { Text("▶") }
         }
-        TabRow(tab) {
-            listOf("Timeline", "Journal", "Prayers", "Settings").forEachIndexed { i, name ->
+        ScrollableTabRow(tab, edgePadding = 0.dp) {
+            listOf("Timeline", "Journal", "Reflect", "Prayers", "Settings").forEachIndexed { i, name ->
                 Tab(tab == i, { tab = i }, text = { Text(name) })
             }
         }
         key(day, tab) {
             when (tab) { 0 -> Timeline(dao, day); 1 -> Journal(dao, day)
-                2 -> Prayers(dao) { day = LocalDate.now().minusDays(1).toString(); tab = 0 }
+                2 -> Reflect(dao, day)
+                3 -> Prayers(dao, { day = LocalDate.now().toString(); tab = 2 }) { day = LocalDate.now().minusDays(1).toString(); tab = 0 }
                 else -> SettingsPage(dao) }
         }
     }
@@ -126,7 +127,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-@Composable fun Prayers(dao: JournalDao, tellYesterday: () -> Unit) {
+@Composable fun Prayers(dao: JournalDao, reflect: () -> Unit, tellYesterday: () -> Unit) {
     val context = LocalContext.current
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Reminders.all.forEach { reminder ->
@@ -151,6 +152,7 @@ class MainActivity : ComponentActivity() {
                 }, minute / 60, minute % 60, false).show()
             }
             if (reminder.id == "morning") BigButton("Amen. Tell me about yesterday", Modifier.fillMaxWidth(), tellYesterday)
+            else BigButton("Amen. Now reflect", Modifier.fillMaxWidth(), reflect)
         }
         TextButton({ Reminders.test(context) }) { Text("Test a reminder in 1 minute") }
         TextButton({
