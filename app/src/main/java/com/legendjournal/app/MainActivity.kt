@@ -2,6 +2,10 @@ package com.legendjournal.app
 
 import android.app.TimePickerDialog
 import android.os.Bundle
+import androidx.compose.animation.Crossfade
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
+import java.time.format.DateTimeFormatter
 import android.os.SystemClock
 import android.content.Intent
 import android.net.Uri
@@ -44,6 +48,8 @@ class MainActivity : ComponentActivity() {
         super.onStop()
         timesLeft.intValue++
         stoppedAt = SystemClock.elapsedRealtime()
+        val app = applicationContext
+        writer.launch { JournalWidget.refresh(app) }
     }
 
     override fun onStart() {
@@ -60,12 +66,10 @@ class MainActivity : ComponentActivity() {
         if (android.os.Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"), 1)
         val app = applicationContext
         writer.launch { Reminders.schedule(app) }
-        val startTab = if (intent.getBooleanExtra("prayer", false)) 4 else 0
+        val startTab = intent.getIntExtra("tab", if (intent.getBooleanExtra("prayer", false)) 4 else 0)
         val dao = Db.get(this).dao()
-        val gold = Color(0xFFD4AF37)
         setContent {
-            MaterialTheme(colorScheme = darkColorScheme(primary = gold, onPrimary = Color.Black,
-                background = Color(0xFF101018), surface = Color(0xFF1A1A24))) {
+            LegendTheme {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     var unlocked by remember { mutableStateOf(opened) }
                     if (unlocked) App(dao, startTab)
@@ -82,24 +86,39 @@ class MainActivity : ComponentActivity() {
 @Composable fun App(dao: JournalDao, startTab: Int) {
     var day by rememberSaveable { mutableStateOf(LocalDate.now().toString()) }
     var tab by rememberSaveable { mutableIntStateOf(startTab) }
-    Column(Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton({ day = LocalDate.parse(day).minusDays(1).toString() }) { Text("◀") }
-            Text(if (day == LocalDate.now().toString()) "Today, $day" else day, Modifier.weight(1f))
-            TextButton({ day = LocalDate.parse(day).plusDays(1).toString() }) { Text("▶") }
-        }
-        ScrollableTabRow(tab, edgePadding = 0.dp) {
-            listOf("Timeline", "Journal", "Reflect", "Traits", "Prayers", "My Past", "Settings").forEachIndexed { i, name ->
-                Tab(tab == i, { tab = i }, text = { Text(name) })
+    val section = if (tab <= 2) 0 else tab - 2
+    Column(Modifier.fillMaxSize().safeDrawingPadding()) {
+        Column(Modifier.weight(1f).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (tab <= 3) Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                TextButton({ day = LocalDate.parse(day).minusDays(1).toString() }) { Text("◀") }
+                Column(Modifier.weight(1f).clickable { day = LocalDate.now().toString() }, horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(LocalDate.parse(day).format(DateTimeFormatter.ofPattern("EEEE, MMMM d")), style = MaterialTheme.typography.titleLarge)
+                    Text(if (day == LocalDate.now().toString()) "Today" else "Tap for today", style = MaterialTheme.typography.labelMedium)
+                }
+                TextButton({ day = LocalDate.parse(day).plusDays(1).toString() }) { Text("▶") }
+            } else Text(listOf("Prayers", "My Past", "Settings")[tab - 4], Modifier.padding(top = 16.dp), style = MaterialTheme.typography.headlineSmall)
+            if (tab <= 2) TabRow(tab) {
+                listOf("Timeline", "Journal", "Reflect").forEachIndexed { i, name -> Tab(tab == i, { tab = i }, text = { Text(name) }) }
+            }
+            Crossfade(day to tab, Modifier.weight(1f), label = "page") { (shownDay, shownTab) ->
+                Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    when (shownTab) {
+                        0 -> Timeline(dao, shownDay)
+                        1 -> Journal(dao, shownDay)
+                        2 -> Reflect(dao, shownDay)
+                        3 -> Traits(dao, shownDay)
+                        4 -> Prayers(dao, { day = LocalDate.now().toString(); tab = 2 }) { day = LocalDate.now().minusDays(1).toString(); tab = 0 }
+                        5 -> Past(dao) { date, to -> day = date; tab = to }
+                        else -> SettingsPage(dao)
+                    }
+                }
             }
         }
-        key(day, tab) {
-            when (tab) { 0 -> Timeline(dao, day); 1 -> Journal(dao, day)
-                2 -> Reflect(dao, day)
-                3 -> Traits(dao, day)
-                4 -> Prayers(dao, { day = LocalDate.now().toString(); tab = 2 }) { day = LocalDate.now().minusDays(1).toString(); tab = 0 }
-                5 -> Past(dao) { date, to -> day = date; tab = to }
-                else -> SettingsPage(dao) }
+        NavigationBar(windowInsets = WindowInsets(0, 0, 0, 0)) {
+            listOf("☀" to "Today", "◆" to "Traits", "✦" to "Prayers", "▦" to "Past", "⚙" to "Settings").forEachIndexed { i, item ->
+                NavigationBarItem(section == i, { tab = if (i == 0) 0 else i + 2 },
+                    icon = { Text(item.first, style = MaterialTheme.typography.titleLarge) }, label = { Text(item.second) })
+            }
         }
     }
 }
@@ -120,8 +139,17 @@ class MainActivity : ComponentActivity() {
     }
     LazyColumn(Modifier.fillMaxSize()) {
         items(entries, key = { it.id }) { e ->
-            ListItem(headlineContent = { Text(e.text) }, overlineContent = { Text(clock(e.minute)) },
-                modifier = Modifier.clickable { editing = e })
+            // A gold thread joins the day's moments.
+            Row(Modifier.animateItem().fillMaxWidth().height(IntrinsicSize.Min).clickable { editing = e }) {
+                Box(Modifier.width(24.dp).fillMaxHeight(), contentAlignment = Alignment.TopCenter) {
+                    Box(Modifier.width(2.dp).fillMaxHeight().background(MaterialTheme.colorScheme.outline))
+                    Box(Modifier.padding(top = 4.dp).size(10.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
+                }
+                Column(Modifier.padding(start = 8.dp, bottom = 20.dp)) {
+                    Text(clock(e.minute), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
+                    Text(e.text, style = MaterialTheme.typography.bodyLarge)
+                }
+            }
         }
     }
     editing?.let { e ->

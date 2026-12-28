@@ -1,6 +1,12 @@
 package com.legendjournal.app
 
 import android.os.SystemClock
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -49,6 +55,7 @@ internal fun points(data: Map<String, String>, trait: Int): Int {
         loaded = (loaded ?: data) + (name to value)
         writer.launch { dao.save(Setting(name, value)) }
     }
+    val haptic = LocalHapticFeedback.current
     var timer by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<Int?>(null) }
     val future = LocalDate.parse(day) > LocalDate.now()
@@ -59,15 +66,23 @@ internal fun points(data: Map<String, String>, trait: Int): Int {
         TRAITS.forEachIndexed { i, trait ->
             val quest = data["quest_$i"] ?: trait.second
             val state = data["done_${day}_$i"]
-            Card(Modifier.fillMaxWidth()) {
+            val done = state == "1" || state == "rest"
+            val tint by animateColorAsState(
+                if (done) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainer, label = "card")
+            val progress by animateFloatAsState(scores[i] % 50 / 50f, label = "level")
+            Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = tint)) {
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("${trait.first}  •  Level ${scores[i] / 50 + 1}  •  ${scores[i]} pts", style = MaterialTheme.typography.titleMedium)
+                    LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
                     Text(quest)
                     if (i == 1) for (n in 1..3) Saved(dao, "task${n}_$day", "Task $n")
                     if (i == 3) Saved(dao, "goal", "My long-term goal", 2)
                     if (i < 8) {
                         BigButton(if (state == "1") "Done ✓ (tap to undo)" else "Mark done", Modifier.fillMaxWidth()) {
-                            if (!future) put("done_${day}_$i", if (state == "1") "0" else "1")
+                            if (!future) {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                put("done_${day}_$i", if (state == "1") "0" else "1")
+                            }
                         }
                         Row {
                             TextButton({ editing = i }) { Text("Edit quest") }
@@ -133,6 +148,9 @@ internal fun points(data: Map<String, String>, trait: Int): Int {
     val measurer = rememberTextMeasurer()
     val style = MaterialTheme.typography.labelSmall.copy(color = ink)
     val top = max(100, scores.max())
+    val shown = scores.map { animateFloatAsState(it.toFloat(), tween(600), label = "score").value }
+    val grow = remember { Animatable(0f) }
+    LaunchedEffect(Unit) { grow.animateTo(1f, tween(700)) }
     Canvas(Modifier.fillMaxWidth().height(300.dp)) {
         val radius = min(size.width, size.height) / 2 - 32.dp.toPx()
         fun at(i: Int, r: Float): Offset {
@@ -144,7 +162,7 @@ internal fun points(data: Map<String, String>, trait: Int): Int {
             close()
         }
         for (ring in 1..4) drawPath(shape { radius * ring / 4 }, ink.copy(alpha = 0.2f), style = Stroke(1.dp.toPx()))
-        val filled = shape { radius * scores[it] / top }
+        val filled = shape { radius * shown[it] / top * grow.value }
         drawPath(filled, gold.copy(alpha = 0.35f))
         drawPath(filled, gold, style = Stroke(2.dp.toPx()))
         scores.indices.forEach {
