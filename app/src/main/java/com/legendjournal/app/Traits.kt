@@ -21,7 +21,7 @@ import java.time.LocalDate
 import java.time.temporal.TemporalAdjusters
 import kotlin.math.*
 
-private val TRAITS = listOf(
+internal val TRAITS = listOf(
     "Athlete" to "Exercise, drink water, sleep well",
     "Strategist" to "Plan my top 3 tasks",
     "Soldier" to "Finish one thing on time",
@@ -35,7 +35,7 @@ private val TRAITS = listOf(
 
 private fun kept(value: String?) = value == "1" || value == "rest"
 
-private fun points(data: Map<String, String>, trait: Int): Int {
+internal fun points(data: Map<String, String>, trait: Int): Int {
     val done = data.filterKeys { it.startsWith("done_") }
     if (trait == 8) return 10 * done.entries.filter { kept(it.value) }.groupBy { it.key.substring(5, 15) }.count { it.value.size >= 3 }
     return done.filterKeys { it.endsWith("_$trait") }.values.sumOf { v -> (if (v == "1") 10 else if (v == "rest") 5 else 0).toInt() }

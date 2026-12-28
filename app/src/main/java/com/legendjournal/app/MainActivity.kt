@@ -89,7 +89,7 @@ class MainActivity : ComponentActivity() {
             TextButton({ day = LocalDate.parse(day).plusDays(1).toString() }) { Text("▶") }
         }
         ScrollableTabRow(tab, edgePadding = 0.dp) {
-            listOf("Timeline", "Journal", "Reflect", "Traits", "Prayers", "Settings").forEachIndexed { i, name ->
+            listOf("Timeline", "Journal", "Reflect", "Traits", "Prayers", "My Past", "Settings").forEachIndexed { i, name ->
                 Tab(tab == i, { tab = i }, text = { Text(name) })
             }
         }
@@ -98,6 +98,7 @@ class MainActivity : ComponentActivity() {
                 2 -> Reflect(dao, day)
                 3 -> Traits(dao, day)
                 4 -> Prayers(dao, { day = LocalDate.now().toString(); tab = 2 }) { day = LocalDate.now().minusDays(1).toString(); tab = 0 }
+                5 -> Past(dao) { date, to -> day = date; tab = to }
                 else -> SettingsPage(dao) }
         }
     }
@@ -127,6 +128,7 @@ class MainActivity : ComponentActivity() {
         val context = LocalContext.current
         var text by remember(e.id) { mutableStateOf(e.text) }
         var minute by remember(e.id) { mutableIntStateOf(e.minute) }
+        var confirmDelete by remember(e.id) { mutableStateOf(false) }
         AlertDialog(
             onDismissRequest = { editing = null },
             title = { Text("Edit entry") },
@@ -139,17 +141,23 @@ class MainActivity : ComponentActivity() {
                 }
             },
             confirmButton = { TextButton({ writer.launch { dao.save(e.copy(text = text, minute = minute)) }; editing = null }) { Text("Save") } },
-            dismissButton = { TextButton({ writer.launch { dao.delete(e) }; editing = null }) { Text("Delete") } }
+            dismissButton = { TextButton({
+                if (confirmDelete) { writer.launch { dao.delete(e) }; editing = null } else confirmDelete = true
+            }) { Text(if (confirmDelete) "Yes, delete it" else "Delete") } }
         )
     }
 }
 
 @Composable fun Journal(dao: JournalDao, day: String) {
     var text by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(Unit) { text = withContext(Dispatchers.IO) { dao.page(day) ?: "" } }
+    var saved by remember { mutableStateOf("") }
+    LaunchedEffect(Unit) { val old = withContext(Dispatchers.IO) { dao.page(day) ?: "" }; saved = old; text = old }
     text?.let { value ->
-        OutlinedTextField(value, { new -> text = new; writer.launch { dao.save(Page(day, new)) } },
-            Modifier.fillMaxSize(), label = { Text("Write freely. It saves by itself.") })
+        Column {
+            if (value.isBlank() && saved.isNotBlank()) ConfirmErase { saved = ""; writer.launch { dao.save(Page(day, "")) } }
+            OutlinedTextField(value, { new -> text = new; if (new.isNotBlank()) { saved = new; writer.launch { dao.save(Page(day, new)) } } },
+                Modifier.fillMaxSize(), label = { Text("Write freely. It saves by itself.") })
+        }
     }
 }
 
@@ -186,6 +194,9 @@ class MainActivity : ComponentActivity() {
         }) { Text("Notification and battery settings") }
     }
 }
+
+@Composable fun ConfirmErase(erase: () -> Unit) =
+    TextButton(erase) { Text("Erase the saved text? Tap to confirm. Otherwise it is kept.") }
 
 @Composable fun SettingsPage(dao: JournalDao) {
     val context = LocalContext.current
