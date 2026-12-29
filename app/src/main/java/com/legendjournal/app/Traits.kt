@@ -42,7 +42,8 @@ internal val TRAITS = listOf(
 private fun kept(value: String?) = value == "1" || value == "rest"
 
 internal fun points(data: Map<String, String>, trait: Int): Int {
-    val done = data.filterKeys { it.startsWith("done_") }
+    val start = data["start_date"].orEmpty()
+    val done = data.filterKeys { it.startsWith("done_") && it.substring(5, 15) >= start }
     if (trait == 8) return 10 * done.entries.filter { kept(it.value) }.groupBy { it.key.substring(5, 15) }.count { it.value.size >= 3 }
     return done.filterKeys { it.endsWith("_$trait") }.values.sumOf { v -> (if (v == "1") 10 else if (v == "rest") 5 else 0).toInt() }
 }
@@ -65,6 +66,7 @@ internal fun points(data: Map<String, String>, trait: Int): Int {
     var removing by remember { mutableStateOf<Trait?>(null) }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        data["start_date"]?.takeIf { it.isNotBlank() }?.let { Text("Points count from $it") }
         Radar(scores, traits.map { it.name.take(14) })
         traits.forEachIndexed { index, trait ->
             val i = trait.id

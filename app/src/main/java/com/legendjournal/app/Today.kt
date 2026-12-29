@@ -1,6 +1,8 @@
 package com.legendjournal.app
 
+import android.app.DatePickerDialog
 import androidx.activity.compose.BackHandler
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -14,11 +16,13 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
 
 private val STEPS = listOf("Morning prayer", "Yesterday’s log", "Top 3 tasks", "Timeline",
     "Journal and photos", "Mood, question and gratitude", "Night prayer and reflection")
 
-private class Status(val done: List<Boolean>, val quests: Int, val total: Int)
+private class Status(val done: List<Boolean>, val quests: Int, val total: Int, val start: String)
 
 private fun status(dao: JournalDao, day: String): Status {
     fun has(name: String) = !dao.setting(name).isNullOrBlank()
@@ -32,7 +36,7 @@ private fun status(dao: JournalDao, day: String): Status {
         !dao.page(day).isNullOrBlank() || dao.matching("photo_${day}_*").isNotEmpty(),
         has("mood_$day") && has("a_$day") && (1..3).any { has("g${it}_$day") },
         has("r_$day")
-    ), ids.count { dao.setting("done_${day}_$it").let { v -> v == "1" || v == "rest" } }, ids.size)
+    ), ids.count { dao.setting("done_${day}_$it").let { v -> v == "1" || v == "rest" } }, ids.size, dao.setting("start_date").orEmpty())
 }
 
 @Composable fun Today(dao: JournalDao, day: String, openTraits: () -> Unit, guide: (Int) -> Unit) {
@@ -61,7 +65,8 @@ private fun status(dao: JournalDao, day: String): Status {
         return
     }
     var data by remember { mutableStateOf<Status?>(null) }
-    LaunchedEffect(Unit) { data = writer.async { status(dao, day) }.await() }
+    var version by remember { mutableIntStateOf(0) }
+    LaunchedEffect(version) { data = writer.async { status(dao, day) }.await() }
     val now = data ?: return
     val count = now.done.count { it }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -79,6 +84,10 @@ private fun status(dao: JournalDao, day: String): Status {
                 }
             }
         }
+        StartDate(day, now.start) { chosen ->
+            writer.launch { dao.save(Setting("start_date", chosen)) }
+            version++
+        }
         STEPS.forEachIndexed { i, title ->
             Card(Modifier.fillMaxWidth().clickable { step = i },
                 colors = CardDefaults.cardColors(containerColor = if (now.done[i]) MaterialTheme.colorScheme.secondaryContainer
@@ -91,6 +100,35 @@ private fun status(dao: JournalDao, day: String): Status {
             }
         }
         BigButton("Quests and goals: ${now.quests} of ${now.total} done", Modifier.fillMaxWidth(), openTraits)
+    }
+}
+
+/** Your starting point. Shows which day of the journey you are looking at. */
+@Composable private fun StartDate(day: String, start: String, save: (String) -> Unit) {
+    val context = LocalContext.current
+    fun pick() {
+        val shown = if (start.isBlank()) LocalDate.now() else LocalDate.parse(start)
+        DatePickerDialog(context, { _, y, m, d -> save(LocalDate.of(y, m + 1, d).toString()) },
+            shown.year, shown.monthValue - 1, shown.dayOfMonth).show()
+    }
+    Panel {
+        if (start.isBlank()) {
+            Text("When does your journey begin?", style = MaterialTheme.typography.titleMedium)
+            BigButton("Set my start date", Modifier.fillMaxWidth()) { pick() }
+        } else {
+            val first = LocalDate.parse(start)
+            val gap = ChronoUnit.DAYS.between(first, LocalDate.parse(day))
+            Text(when {
+                gap >= 0 -> "Day ${gap + 1} of your journey"
+                gap == -1L -> "Your journey starts in 1 day"
+                else -> "Your journey starts in ${-gap} days"
+            }, style = MaterialTheme.typography.titleLarge)
+            Text("Since " + first.format(DateTimeFormatter.ofPattern("MMMM d, yyyy")))
+            Row {
+                TextButton({ pick() }) { Text("Change date") }
+                TextButton({ save("") }) { Text("Remove") }
+            }
+        }
     }
 }
 
