@@ -101,6 +101,7 @@ private fun YearMonth.last() = atEndOfMonth().toString()
 }
 
 @Composable private fun Month(dao: JournalDao) {
+    val names = load(Unit) { traitNames(dao) } ?: return
     val month = Where.month
     Stepper(month.format(MONTH), { Where.month = month.minusMonths(1) }, { Where.month = month.plusMonths(1) })
     val data = load(month) {
@@ -109,16 +110,19 @@ private fun YearMonth.last() = atEndOfMonth().toString()
             dao.gratitudes(month.first(), month.last()))
     } ?: return
     val (days, done, thanks) = data
+    val traits = traitsFrom(names)
     LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         item { Text("Days logged: $days") }
         item { Text("Trait points earned", style = MaterialTheme.typography.titleMedium) }
-        items(TRAITS.indices.toList()) { Text("${TRAITS[it].first}: ${points(done, it)}") }
+        items(traits) { Text("${it.name}: ${points(done, it.id)}") }
         item { Text("Gratitude highlights", style = MaterialTheme.typography.titleMedium) }
         items(thanks) { hit -> HitRow(hit) }
     }
 }
 
 @Composable private fun Year(dao: JournalDao) {
+    val names = load(Unit) { traitNames(dao) } ?: return
+    val traits = traitsFrom(names)
     val year = Where.month.year
     Stepper("$year", { Where.month = Where.month.minusYears(1) }, { Where.month = Where.month.plusYears(1) })
     val data = load(year) {
@@ -128,9 +132,9 @@ private fun YearMonth.last() = atEndOfMonth().toString()
     val (counts, done) = data
     val gold = MaterialTheme.colorScheme.primary
     val empty = MaterialTheme.colorScheme.surfaceVariant
-    val monthly = remember(done) {
+    val monthly = remember(done, names) {
         (1..12).map { m -> done.filterKeys { it.substring(10, 12).toInt() == m } }
-            .let { months -> TRAITS.indices.map { trait -> months.map { points(it, trait) } } }
+            .let { months -> traits.map { trait -> months.map { points(it, trait.id) } } }
     }
     LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
         item { Text("${counts.size} days logged. Brighter squares have more in them.") }
@@ -151,8 +155,8 @@ private fun YearMonth.last() = atEndOfMonth().toString()
         }
         item { Text("Trait growth, January to December", style = MaterialTheme.typography.titleMedium) }
         val top = maxOf(1, monthly.maxOf { it.max() })
-        items(TRAITS.indices.toList()) { i ->
-            Text("${TRAITS[i].first}: +${monthly[i].sum()} pts")
+        items(traits.indices.toList()) { i ->
+            Text("${traits[i].name}: +${monthly[i].sum()} pts")
             Row(Modifier.height(40.dp), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                 monthly[i].forEach { Box(Modifier.weight(1f).height((2 + 38 * it / top).dp).background(gold)) }
             }
@@ -177,6 +181,7 @@ private fun YearMonth.last() = atEndOfMonth().toString()
 }
 
 @Composable private fun Search(dao: JournalDao) {
+    val traits = traitsFrom(load(Unit) { traitNames(dao) } ?: emptyMap())
     OutlinedTextField(Where.word, { Where.word = it }, Modifier.fillMaxWidth(), singleLine = true,
         label = { Text("Search a word, e.g. school") })
     Row {
@@ -184,8 +189,8 @@ private fun YearMonth.last() = atEndOfMonth().toString()
         DateButton("To", Where.to) { Where.to = it }
     }
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        TRAITS.take(8).forEachIndexed { i, trait ->
-            FilterChip(Where.trait == i, { Where.trait = if (Where.trait == i) -1 else i }, label = { Text(trait.first) })
+        traits.filter { it.id != 8 }.forEach {
+            FilterChip(Where.trait == it.id, { Where.trait = if (Where.trait == it.id) -1 else it.id }, label = { Text(it.name) })
         }
     }
     val word = Where.word.trim()
@@ -197,7 +202,7 @@ private fun YearMonth.last() = atEndOfMonth().toString()
         val days = if (trait < 0) null else dao.done(from, to)
             .filter { it.name.endsWith("_$trait") && (it.content == "1" || it.content == "rest") }
             .map { it.name.substring(5, 15) }.toSet()
-        if (word.isEmpty()) days.orEmpty().sortedDescending().map { Hit(it, "Completed: " + TRAITS[trait].first) }
+        if (word.isEmpty()) days.orEmpty().sortedDescending().map { Hit(it, "Completed: " + traits.firstOrNull { t -> t.id == trait }?.name.orEmpty()) }
         else dao.search(word, from, to).filter { days == null || it.date in days }
     } ?: return
     Text(if (hits.size > 200) "Showing the newest 200 of ${hits.size}" else "${hits.size} found")
@@ -224,8 +229,9 @@ private class DayData(val entries: List<Entry>, val page: String, val values: Ma
 
 @Composable private fun Day(dao: JournalDao, date: String, open: (String, Int) -> Unit) {
     val data = load(date) {
+        val ids = traitsFrom(traitNames(dao)).map { it.id }
         val keys = listOf("q", "a", "g1", "g2", "g3", "r").map { "${it}_$date" } +
-            listOf("mood_$date") + (1..3).map { "task${it}_$date" } + (0..7).map { "done_${date}_$it" } + (0..7).map { "quest_$it" }
+            listOf("mood_$date") + (1..3).map { "task${it}_$date" } + ids.map { "done_${date}_$it" } + ids.map { "quest_$it" } + ids.map { "tname_$it" }
         DayData(dao.entriesNow(date), dao.page(date) ?: "", keys.mapNotNull { k -> dao.setting(k)?.let { k to it } }.toMap())
     } ?: return
     fun value(key: String) = data.values["${key}_$date"].orEmpty()
@@ -248,9 +254,9 @@ private class DayData(val entries: List<Entry>, val page: String, val values: Ma
             }
         }
         item { Heading("Quests") { open(date, 3) } }
-        items((0..7).filter { data.values["done_${date}_$it"].let { v -> v == "1" || v == "rest" } }) {
-            val quest = data.values["quest_$it"] ?: TRAITS[it].second
-            Text("✓ ${TRAITS[it].first}: $quest" + if (data.values["done_${date}_$it"] == "rest") " (rest day)" else "")
+        items(traitsFrom(data.values).filter { data.values["done_${date}_${it.id}"].let { v -> v == "1" || v == "rest" } }) {
+            val quest = data.values["quest_${it.id}"] ?: it.quest
+            Text("✓ ${it.name}: $quest" + if (data.values["done_${date}_${it.id}"] == "rest") " (rest day)" else "")
         }
         items((1..3).map { value("task$it") }.filter { it.isNotBlank() }) { Text("Planned task: $it") }
     }

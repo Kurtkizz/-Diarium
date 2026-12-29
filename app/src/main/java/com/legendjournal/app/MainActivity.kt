@@ -2,6 +2,7 @@ package com.legendjournal.app
 
 import android.app.TimePickerDialog
 import android.os.Bundle
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.CircleShape
@@ -90,6 +91,14 @@ class MainActivity : ComponentActivity() {
     var day by rememberSaveable { mutableStateOf(LocalDate.now().toString()) }
     var tab by rememberSaveable { mutableIntStateOf(startTab) }
     val section = if (tab <= 2) 0 else tab - 2
+    var lastToday by rememberSaveable { mutableStateOf(LocalDate.now().toString()) }
+    LaunchedEffect(timesLeft.intValue) {
+        // Coming back after midnight should show the new day.
+        val now = LocalDate.now().toString()
+        if (day == lastToday) day = now
+        lastToday = now
+    }
+    val typing = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     if (flow != 0) {
         Guide(dao, flow) { flow = 0; day = LocalDate.now().toString() }
         return
@@ -104,10 +113,12 @@ class MainActivity : ComponentActivity() {
                 }
                 TextButton({ day = LocalDate.parse(day).plusDays(1).toString() }) { Text("▶") }
             } else Text(listOf("Prayers", "My Past", "Settings")[tab - 4], Modifier.padding(top = 16.dp), style = MaterialTheme.typography.headlineSmall)
-            if (tab <= 2 && day == LocalDate.now().toString()) {
+            if (tab <= 2 && !typing && day == LocalDate.now().toString()) {
                 val morning = LocalTime.now().hour < 15
-                BigButton(if (morning) "Guide me through the morning" else "Guide me through the evening", Modifier.fillMaxWidth()) { flow = if (morning) 1 else 2 }
-                TextButton({ flow = if (morning) 2 else 1 }) { Text(if (morning) "Start the evening steps instead" else "Start the morning steps instead") }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    BigButton(if (morning) "Guide my morning" else "Guide my evening", Modifier.weight(1f)) { flow = if (morning) 1 else 2 }
+                    TextButton({ flow = if (morning) 2 else 1 }) { Text(if (morning) "Evening" else "Morning") }
+                }
             }
             if (tab <= 2) TabRow(tab) {
                 listOf("Timeline", "Journal", "Reflect").forEachIndexed { i, name -> Tab(tab == i, { tab = i }, text = { Text(name) }) }
@@ -133,7 +144,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
-        NavigationBar(windowInsets = WindowInsets(0, 0, 0, 0)) {
+        if (!typing) NavigationBar(windowInsets = WindowInsets(0, 0, 0, 0)) {
             listOf("☀" to "Today", "◆" to "Traits", "✦" to "Prayers", "▦" to "Past", "⚙" to "Settings").forEachIndexed { i, item ->
                 NavigationBarItem(section == i, { tab = if (i == 0) 0 else i + 2 },
                     icon = { Text(item.first, style = MaterialTheme.typography.titleLarge) }, label = { Text(item.second) })
@@ -146,14 +157,21 @@ class MainActivity : ComponentActivity() {
     val entries by remember { dao.entries(day) }.collectAsState(emptyList())
     var story by rememberSaveable { mutableStateOf("") }
     var editing by remember { mutableStateOf<Entry?>(null) }
+    var picked by rememberSaveable { mutableIntStateOf(-1) }
+    val screen = LocalContext.current
+    OutlinedButton({
+        val start = if (picked >= 0) picked else LocalTime.now().let { it.hour * 60 + it.minute }
+        TimePickerDialog(screen, { _, h, m -> picked = h * 60 + m }, start / 60, start % 60, false).show()
+    }, Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text(if (picked >= 0) "🕒 ${clock(picked)}" else "🕒 Now (tap to pick a time)") }
     OutlinedTextField(story, { story = it }, Modifier.fillMaxWidth(), maxLines = 5,
-        label = { Text("What happened? e.g. 7:30 AM ate oatmeal") })
+        label = { Text("What happened?") })
     BigButton("Add to timeline", Modifier.fillMaxWidth()) {
         if (story.isNotBlank()) {
             val now = LocalTime.now()
-            val added = parseStory(story, day, now.hour * 60 + now.minute)
+            val added = parseStory(story, day, if (picked >= 0) picked else now.hour * 60 + now.minute)
             writer.launch { added.forEach { dao.save(it) } }
             story = ""
+            picked = -1
         }
     }
     LazyColumn(Modifier.fillMaxSize()) {
@@ -198,12 +216,12 @@ class MainActivity : ComponentActivity() {
 @Composable fun Journal(dao: JournalDao, day: String) {
     var text by remember { mutableStateOf<String?>(null) }
     var saved by remember { mutableStateOf("") }
-    LaunchedEffect(Unit) { val old = withContext(Dispatchers.IO) { dao.page(day) ?: "" }; saved = old; text = old }
+    LaunchedEffect(Unit) { val old = writer.async { dao.page(day) ?: "" }.await(); saved = old; text = old }
     text?.let { value ->
         Column {
             if (value.isBlank() && saved.isNotBlank()) ConfirmErase { saved = ""; writer.launch { dao.save(Page(day, "")) } }
-            OutlinedTextField(value, { new -> text = new; if (new.isNotBlank()) { saved = new; writer.launch { dao.save(Page(day, new)) } } },
-                Modifier.weight(1f).fillMaxWidth(), label = { Text("Write freely. It saves by itself.") })
+            NotebookPage(value, { new -> text = new; if (new.isNotBlank()) { saved = new; writer.launch { dao.save(Page(day, new)) } } },
+                Modifier.weight(1f).fillMaxWidth())
             Photos(dao, day)
         }
     }

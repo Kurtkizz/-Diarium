@@ -128,7 +128,7 @@ private fun questionFor(dao: JournalDao, day: String): String? {
 @Composable fun Saved(dao: JournalDao, name: String, label: String, lines: Int = 1) {
     var text by remember { mutableStateOf<String?>(null) }
     var saved by remember { mutableStateOf("") }
-    LaunchedEffect(Unit) { val old = withContext(Dispatchers.IO) { dao.setting(name) ?: "" }; saved = old; text = old }
+    LaunchedEffect(Unit) { val old = writer.async { dao.setting(name) ?: "" }.await(); saved = old; text = old }
     text?.let { value ->
         OutlinedTextField(value, { new -> text = new; if (new.isNotBlank()) { saved = new; writer.launch { dao.save(Setting(name, new)) } } },
             Modifier.fillMaxWidth(), minLines = lines, label = { Text(label) })

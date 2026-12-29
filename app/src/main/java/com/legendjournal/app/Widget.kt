@@ -33,11 +33,12 @@ class JournalWidget : AppWidgetProvider() {
             val dao = Db.get(context).dao()
             val today = LocalDate.now()
             val day = today.toString()
-            val quests = (0..7).count { dao.setting("done_${day}_$it").let { v -> v == "1" || v == "rest" } }
+            val ids = traitsFrom(traitNames(dao)).map { it.id }.filter { it != 8 }
+            val quests = ids.count { dao.setting("done_${day}_$it").let { v -> v == "1" || v == "rest" } }
             val views = RemoteViews(context.packageName, R.layout.widget)
             views.setTextViewText(R.id.date, today.format(DateTimeFormatter.ofPattern("EEE, MMM d")))
-            views.setTextViewText(R.id.summary, "$quests of 8 quests  |  entries: ${dao.entriesNow(day).size}")
-            views.setProgressBar(R.id.progress, 8, quests, false)
+            views.setTextViewText(R.id.summary, "$quests of ${ids.size} quests  |  entries: ${dao.entriesNow(day).size}")
+            views.setProgressBar(R.id.progress, ids.size, quests, false)
             views.setOnClickPendingIntent(R.id.add, open(context, 0))
             views.setOnClickPendingIntent(R.id.quests, open(context, 3))
             manager.updateAppWidget(ids, views)

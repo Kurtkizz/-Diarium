@@ -59,25 +59,30 @@ internal fun points(data: Map<String, String>, trait: Int): Int {
     var timer by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<Int?>(null) }
     val future = LocalDate.parse(day) > LocalDate.now()
-    val scores = TRAITS.indices.map { points(data, it) }
+    val traits = traitsFrom(data)
+    val scores = traits.map { points(data, it.id) }
+    var adding by remember { mutableStateOf(false) }
+    var removing by remember { mutableStateOf<Trait?>(null) }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Radar(scores)
-        TRAITS.forEachIndexed { i, trait ->
-            val quest = data["quest_$i"] ?: trait.second
+        Radar(scores, traits.map { it.name.take(14) })
+        traits.forEachIndexed { index, trait ->
+            val i = trait.id
+            val quest = data["quest_$i"] ?: trait.quest
             val state = data["done_${day}_$i"]
             val done = state == "1" || state == "rest"
             val tint by animateColorAsState(
                 if (done) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainer, label = "card")
-            val progress by animateFloatAsState(scores[i] % 50 / 50f, label = "level")
+            val progress by animateFloatAsState(scores[index] % 50 / 50f, label = "level")
             Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = tint)) {
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("${trait.first}  •  Level ${scores[i] / 50 + 1}  •  ${scores[i]} pts", style = MaterialTheme.typography.titleMedium)
+                    Text("${trait.name}  •  Level ${scores[index] / 50 + 1}  •  ${scores[index]} pts", style = MaterialTheme.typography.titleMedium)
                     LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
                     Text(quest)
                     if (i == 1) for (n in 1..3) Saved(dao, "task${n}_$day", "Task $n")
                     if (i == 3) Saved(dao, "goal", "My long-term goal", 2)
-                    if (i < 8) {
+                    if (i == 8) TextButton({ editing = i }) { Text("Rename") }
+                    if (i != 8) {
                         BigButton(if (state == "1") "Done ✓ (tap to undo)" else "Mark done", Modifier.fillMaxWidth()) {
                             if (!future) {
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -85,7 +90,8 @@ internal fun points(data: Map<String, String>, trait: Int): Int {
                             }
                         }
                         Row {
-                            TextButton({ editing = i }) { Text("Edit quest") }
+                            TextButton({ editing = i }) { Text("Edit") }
+                            if (i >= 9) TextButton({ removing = trait }) { Text("Remove") }
                             if (i == 0) TextButton({ if (!future) put("done_${day}_0", if (state == "rest") "0" else "rest") }) {
                                 Text(if (state == "rest") "Rest day ✓" else "Rest day")
                             }
@@ -95,25 +101,55 @@ internal fun points(data: Map<String, String>, trait: Int): Int {
                 }
             }
         }
+        if (traits.size < 15) BigButton("+ Add my own trait", Modifier.fillMaxWidth()) { adding = true }
         val today = LocalDate.now()
         val week = (0L..6L).map { today.minusDays(it).toString() }
         Text("Last 7 days", style = MaterialTheme.typography.titleLarge)
-        for (i in 0..7) {
-            val days = week.count { kept(data["done_${it}_$i"]) }
-            Text("${TRAITS[i].first}: $days of 7")
+        traits.filter { it.id != 8 }.forEach { trait ->
+            val days = week.count { kept(data["done_${it}_${trait.id}"]) }
+            Text("${trait.name}: $days of 7")
         }
         Text("Every day you show up counts. Nothing is lost on the days you do not.")
         Saved(dao, "week_" + today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)), "What went well this week? What is next?", 3)
     }
 
     editing?.let { i ->
-        var text by remember(i) { mutableStateOf(data["quest_$i"] ?: TRAITS[i].second) }
-        AlertDialog(onDismissRequest = { editing = null }, title = { Text(TRAITS[i].first) },
-            text = { OutlinedTextField(text, { text = it }) },
-            confirmButton = { TextButton({ put("quest_$i", text); editing = null }) { Text("Save") } },
-            dismissButton = { TextButton({ editing = null }) { Text("Cancel") } })
+        val trait = traits.first { it.id == i }
+        TraitDialog("Edit trait", trait.name, data["quest_$i"] ?: trait.quest, i != 8, { editing = null }) { name, quest ->
+            put("tname_$i", name)
+            if (i != 8) put("quest_$i", quest)
+            editing = null
+        }
+    }
+    if (adding) TraitDialog("New trait", "", "", true, { adding = false }) { name, quest ->
+        // Never reuse an old number, so a removed trait's history stays separate.
+        val id = maxOf(8, data.keys.filter { it.startsWith("tname_") }.maxOfOrNull { it.removePrefix("tname_").toInt() } ?: 8) + 1
+        put("quest_$id", quest)
+        put("tname_$id", name)
+        adding = false
+    }
+    removing?.let { trait ->
+        AlertDialog(onDismissRequest = { removing = null }, title = { Text("Remove ${trait.name}?") },
+            text = { Text("It is hidden from your traits. Its past check marks stay saved.") },
+            confirmButton = { TextButton({ put("tname_${trait.id}", ""); removing = null }) { Text("Remove") } },
+            dismissButton = { TextButton({ removing = null }) { Text("Keep") } })
     }
     if (timer) FocusTimer(onFinished = { put("done_${day}_7", "1") }, onClose = { timer = false })
+}
+
+@Composable private fun TraitDialog(title: String, oldName: String, oldQuest: String, hasQuest: Boolean,
+                                    cancel: () -> Unit, save: (String, String) -> Unit) {
+    var name by remember { mutableStateOf(oldName) }
+    var quest by remember { mutableStateOf(oldQuest) }
+    AlertDialog(onDismissRequest = cancel, title = { Text(title) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(name, { name = it.take(20) }, label = { Text("Trait name") })
+                if (hasQuest) OutlinedTextField(quest, { quest = it }, label = { Text("Daily quest") })
+            }
+        },
+        confirmButton = { TextButton({ if (name.isNotBlank()) save(name.trim(), quest.trim()) }) { Text("Save") } },
+        dismissButton = { TextButton(cancel) { Text("Cancel") } })
 }
 
 @Composable private fun FocusTimer(onFinished: () -> Unit, onClose: () -> Unit) {
@@ -142,7 +178,7 @@ internal fun points(data: Map<String, String>, trait: Int): Int {
         confirmButton = { TextButton(onClose) { Text(if (seconds == 0 || broken) "Close" else "Stop") } })
 }
 
-@Composable private fun Radar(scores: List<Int>) {
+@Composable private fun Radar(scores: List<Int>, names: List<String>) {
     val gold = MaterialTheme.colorScheme.primary
     val ink = MaterialTheme.colorScheme.onBackground
     val measurer = rememberTextMeasurer()
@@ -166,7 +202,7 @@ internal fun points(data: Map<String, String>, trait: Int): Int {
         drawPath(filled, gold.copy(alpha = 0.35f))
         drawPath(filled, gold, style = Stroke(2.dp.toPx()))
         scores.indices.forEach {
-            val label = measurer.measure(TRAITS[it].first, style)
+            val label = measurer.measure(names[it], style)
             drawText(label, topLeft = at(it, radius + 20.dp.toPx()) - Offset(label.size.width / 2f, label.size.height / 2f))
         }
     }
