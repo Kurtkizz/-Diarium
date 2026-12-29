@@ -49,7 +49,7 @@ class MainActivity : ComponentActivity() {
         timesLeft.intValue++
         stoppedAt = SystemClock.elapsedRealtime()
         val app = applicationContext
-        writer.launch { JournalWidget.refresh(app) }
+        writer.launch { JournalWidget.refresh(app); AutoBackup.run(app) }
     }
 
     override fun onStart() {
@@ -66,13 +66,14 @@ class MainActivity : ComponentActivity() {
         if (android.os.Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"), 1)
         val app = applicationContext
         writer.launch { Reminders.schedule(app) }
+        val startFlow = intent.getIntExtra("flow", 0)
         val startTab = intent.getIntExtra("tab", if (intent.getBooleanExtra("prayer", false)) 4 else 0)
         val dao = Db.get(this).dao()
         setContent {
             LegendTheme {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     var unlocked by remember { mutableStateOf(opened) }
-                    if (unlocked) App(dao, startTab)
+                    if (unlocked) App(dao, startTab, startFlow)
                     if (locked) LockScreen { locked = false; unlocked = true; opened = true }
                 }
             }
@@ -83,10 +84,15 @@ class MainActivity : ComponentActivity() {
 @Composable fun BigButton(label: String, modifier: Modifier = Modifier, onClick: () -> Unit) =
     Button(onClick, modifier.heightIn(min = 52.dp)) { Text(label) }
 
-@Composable fun App(dao: JournalDao, startTab: Int) {
+@Composable fun App(dao: JournalDao, startTab: Int, startFlow: Int) {
+    var flow by rememberSaveable { mutableIntStateOf(startFlow) }
     var day by rememberSaveable { mutableStateOf(LocalDate.now().toString()) }
     var tab by rememberSaveable { mutableIntStateOf(startTab) }
     val section = if (tab <= 2) 0 else tab - 2
+    if (flow != 0) {
+        Guide(dao, flow) { flow = 0; day = LocalDate.now().toString() }
+        return
+    }
     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
         Column(Modifier.weight(1f).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (tab <= 3) Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -97,6 +103,11 @@ class MainActivity : ComponentActivity() {
                 }
                 TextButton({ day = LocalDate.parse(day).plusDays(1).toString() }) { Text("▶") }
             } else Text(listOf("Prayers", "My Past", "Settings")[tab - 4], Modifier.padding(top = 16.dp), style = MaterialTheme.typography.headlineSmall)
+            if (tab <= 2 && day == LocalDate.now().toString()) {
+                val morning = LocalTime.now().hour < 15
+                BigButton(if (morning) "Guide me through the morning" else "Guide me through the evening", Modifier.fillMaxWidth()) { flow = if (morning) 1 else 2 }
+                TextButton({ flow = if (morning) 2 else 1 }) { Text(if (morning) "Start the evening steps instead" else "Start the morning steps instead") }
+            }
             if (tab <= 2) TabRow(tab) {
                 listOf("Timeline", "Journal", "Reflect").forEachIndexed { i, name -> Tab(tab == i, { tab = i }, text = { Text(name) }) }
             }
@@ -237,15 +248,35 @@ class MainActivity : ComponentActivity() {
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri != null) file("Backup saved.") { context.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(export(dao).toByteArray()) } }
     }
+    var locked by remember { mutableStateOf<ByteArray?>(null) }
+    var password by remember { mutableStateOf("") }
     val load = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) file("Backup imported.") { context.contentResolver.openInputStream(uri)!!.use { restore(dao, it.reader().readText()) } }
+        if (uri != null) writer.launch {
+            val message = runCatching {
+                val data = context.contentResolver.openInputStream(uri)!!.use { it.readBytes() }
+                if (Vault.isLocked(data)) { locked = data; "This backup is locked." }
+                else { restore(dao, String(data)); "Backup imported." }
+            }.getOrElse { "Failed: ${it.message}" }
+            withContext(Dispatchers.Main) { status = message }
+        }
+    }
+    locked?.let { data ->
+        AlertDialog(onDismissRequest = { locked = null; password = "" }, title = { Text("Backup password") },
+            text = { PasswordField(password, "Password") { password = it } },
+            confirmButton = { TextButton({
+                val typed = password
+                locked = null; password = ""; status = "Opening…"
+                file("Backup imported.") { restore(dao, runCatching { Vault.open(data, typed) }.getOrElse { error("Wrong password, or a damaged file") }) }
+            }) { Text("Open") } },
+            dismissButton = { TextButton({ locked = null; password = "" }) { Text("Cancel") } })
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
     Text("Version ${BuildConfig.VERSION_NAME}")
     BigButton("Check for update", Modifier.fillMaxWidth()) { scope.launch { update(context) { status = it } } }
-    BigButton("Export backup", Modifier.fillMaxWidth()) { save.launch("legend-journal-${LocalDate.now()}.json") }
+    BigButton("Export readable backup", Modifier.fillMaxWidth()) { save.launch("legend-journal-${LocalDate.now()}.json") }
     BigButton("Import backup", Modifier.fillMaxWidth()) { load.launch(arrayOf("*/*")) }
     Text(status)
+    AutoBackupSettings()
     LockSettings()
     }
 }

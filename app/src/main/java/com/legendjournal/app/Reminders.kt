@@ -50,7 +50,7 @@ object Reminders {
         val manager = context.getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(NotificationChannel("prayers", "Prayer reminders", NotificationManager.IMPORTANCE_HIGH))
         val open = PendingIntent.getActivity(context, reminder.code,
-            Intent(context, MainActivity::class.java).putExtra("prayer", true)
+            Intent(context, MainActivity::class.java).putExtra("prayer", true).putExtra("flow", if (reminder.id == "morning") 1 else 2)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         manager.notify(reminder.code, Notification.Builder(context, "prayers")
@@ -64,6 +64,6 @@ class ReminderReceiver : BroadcastReceiver() {
         Reminders.all.find { it.id == intent.getStringExtra("id") }?.let { Reminders.show(context, it) }
         val pending = goAsync()
         val app = context.applicationContext
-        thread { try { Reminders.schedule(app) } finally { pending.finish() } }
+        thread { try { Reminders.schedule(app); AutoBackup.run(app) } finally { pending.finish() } }
     }
 }
