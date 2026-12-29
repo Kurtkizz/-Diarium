@@ -2,6 +2,7 @@ package com.legendjournal.app
 
 import android.app.TimePickerDialog
 import android.os.Bundle
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.background
@@ -84,7 +85,7 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable fun BigButton(label: String, modifier: Modifier = Modifier, onClick: () -> Unit) =
-    Button(onClick, modifier.heightIn(min = 52.dp)) { Text(label) }
+    Button(onClick, modifier.heightIn(min = 52.dp), shape = MaterialTheme.shapes.medium) { Text(label) }
 
 @Composable fun App(dao: JournalDao, startTab: Int, startFlow: Int) {
     var flow by rememberSaveable { mutableIntStateOf(startFlow) }
@@ -115,12 +116,12 @@ class MainActivity : ComponentActivity() {
             } else Text(listOf("Prayers", "My Past", "Settings")[tab - 4], Modifier.padding(top = 16.dp), style = MaterialTheme.typography.headlineSmall)
             if (tab <= 2 && !typing && day == LocalDate.now().toString()) {
                 val morning = LocalTime.now().hour < 15
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    BigButton(if (morning) "Guide my morning" else "Guide my evening", Modifier.weight(1f)) { flow = if (morning) 1 else 2 }
-                    TextButton({ flow = if (morning) 2 else 1 }) { Text(if (morning) "Evening" else "Morning") }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
+                    AssistChip({ flow = if (morning) 1 else 2 }, label = { Text(if (morning) "▶ Guide my morning" else "▶ Guide my evening") })
+                    AssistChip({ flow = if (morning) 2 else 1 }, label = { Text(if (morning) "Evening" else "Morning") })
                 }
             }
-            if (tab <= 2) TabRow(tab) {
+            if (tab <= 2) TabRow(tab, containerColor = MaterialTheme.colorScheme.background) {
                 listOf("Timeline", "Journal", "Reflect").forEachIndexed { i, name -> Tab(tab == i, { tab = i }, text = { Text(name) }) }
             }
             Crossfade(day to tab, Modifier.weight(1f), label = "page") { (shownDay, shownTab) ->
@@ -145,9 +146,10 @@ class MainActivity : ComponentActivity() {
             }
         }
         if (!typing) NavigationBar(windowInsets = WindowInsets(0, 0, 0, 0)) {
-            listOf("☀" to "Today", "◆" to "Traits", "✦" to "Prayers", "▦" to "Past", "⚙" to "Settings").forEachIndexed { i, item ->
+            listOf("Today" to R.drawable.nav_today, "Traits" to R.drawable.nav_traits, "Prayers" to R.drawable.nav_prayer,
+                "Past" to R.drawable.nav_past, "Settings" to R.drawable.nav_settings).forEachIndexed { i, (name, picture) ->
                 NavigationBarItem(section == i, { tab = if (i == 0) 0 else i + 2 },
-                    icon = { Text(item.first, style = MaterialTheme.typography.titleLarge) }, label = { Text(item.second) })
+                    icon = { Icon(painterResource(picture), null) }, label = { Text(name) })
             }
         }
     }
@@ -159,21 +161,26 @@ class MainActivity : ComponentActivity() {
     var editing by remember { mutableStateOf<Entry?>(null) }
     var picked by rememberSaveable { mutableIntStateOf(-1) }
     val screen = LocalContext.current
-    OutlinedButton({
-        val start = if (picked >= 0) picked else LocalTime.now().let { it.hour * 60 + it.minute }
-        TimePickerDialog(screen, { _, h, m -> picked = h * 60 + m }, start / 60, start % 60, false).show()
-    }, Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text(if (picked >= 0) "🕒 ${clock(picked)}" else "🕒 Now (tap to pick a time)") }
-    OutlinedTextField(story, { story = it }, Modifier.fillMaxWidth(), maxLines = 5,
-        label = { Text("What happened?") })
-    BigButton("Add to timeline", Modifier.fillMaxWidth()) {
-        if (story.isNotBlank()) {
-            val now = LocalTime.now()
-            val added = parseStory(story, day, if (picked >= 0) picked else now.hour * 60 + now.minute)
-            writer.launch { added.forEach { dao.save(it) } }
-            story = ""
-            picked = -1
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilledTonalButton({
+            val start = if (picked >= 0) picked else LocalTime.now().let { it.hour * 60 + it.minute }
+            TimePickerDialog(screen, { _, h, m -> picked = h * 60 + m }, start / 60, start % 60, false).show()
+        }, Modifier.heightIn(min = 56.dp), shape = MaterialTheme.shapes.medium, contentPadding = PaddingValues(horizontal = 12.dp)) {
+            Text(if (picked >= 0) clock(picked) else "Now ▾")
         }
+        OutlinedTextField(story, { story = it }, Modifier.weight(1f), maxLines = 4, placeholder = { Text("What happened?") })
+        FilledIconButton({
+            if (story.isNotBlank()) {
+                val now = LocalTime.now()
+                val added = parseStory(story, day, if (picked >= 0) picked else now.hour * 60 + now.minute)
+                writer.launch { added.forEach { dao.save(it) } }
+                story = ""
+                picked = -1
+            }
+        }, Modifier.size(52.dp)) { Text("+", style = MaterialTheme.typography.headlineSmall) }
     }
+    if (entries.isEmpty()) Text("Your day starts here. Add the first moment above.",
+        Modifier.padding(top = 24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
     LazyColumn(Modifier.fillMaxSize()) {
         items(entries, key = { it.id }) { e ->
             // A gold thread joins the day's moments.
@@ -182,9 +189,11 @@ class MainActivity : ComponentActivity() {
                     Box(Modifier.width(2.dp).fillMaxHeight().background(MaterialTheme.colorScheme.outline))
                     Box(Modifier.padding(top = 4.dp).size(10.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
                 }
-                Column(Modifier.padding(start = 8.dp, bottom = 20.dp)) {
-                    Text(clock(e.minute), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
-                    Text(e.text, style = MaterialTheme.typography.bodyLarge)
+                Box(Modifier.weight(1f).padding(start = 8.dp, bottom = 10.dp)) {
+                    Panel {
+                        Text(clock(e.minute), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
+                        Text(e.text, style = MaterialTheme.typography.bodyLarge)
+                    }
                 }
             }
         }
@@ -298,22 +307,27 @@ class MainActivity : ComponentActivity() {
             dismissButton = { TextButton({ locked = null; password = "" }) { Text("Cancel") } })
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-    Text("Version ${BuildConfig.VERSION_NAME}")
-    BigButton("Check for update", Modifier.fillMaxWidth()) { scope.launch { update(context) { status = it } } }
-    BigButton("Export readable backup", Modifier.fillMaxWidth()) { save.launch("my-journal-${LocalDate.now()}.json") }
-    BigButton("Import backup", Modifier.fillMaxWidth()) { load.launch(arrayOf("*/*")) }
-    Text(status)
-    Text("Colors", style = MaterialTheme.typography.titleLarge)
-    LOOKS.forEachIndexed { i, look ->
-        Row(Modifier.fillMaxWidth().clickable { saveLook(context, i) }, verticalAlignment = Alignment.CenterVertically) {
-            RadioButton(chosenLook == i, { saveLook(context, i) })
-            Box(Modifier.size(20.dp).background(look.back, CircleShape))
-            Box(Modifier.size(20.dp).background(look.accent, CircleShape))
-            Text("  " + look.name)
+    if (status.isNotEmpty()) Text(status)
+    Section("App update", true) {
+        Text("Version ${BuildConfig.VERSION_NAME}")
+        BigButton("Check for update", Modifier.fillMaxWidth()) { scope.launch { update(context) { status = it } } }
+    }
+    Section("Colors") {
+        LOOKS.forEachIndexed { i, look ->
+            Row(Modifier.fillMaxWidth().clickable { saveLook(context, i) }, verticalAlignment = Alignment.CenterVertically) {
+                RadioButton(chosenLook == i, { saveLook(context, i) })
+                Box(Modifier.size(20.dp).background(look.back, CircleShape))
+                Box(Modifier.size(20.dp).background(look.accent, CircleShape))
+                Text("  " + look.name)
+            }
         }
     }
-    AutoBackupSettings()
-    PhotoBackupSettings(dao)
-    LockSettings()
+    Section("Backup and photos") {
+        BigButton("Export readable backup", Modifier.fillMaxWidth()) { save.launch("my-journal-${LocalDate.now()}.json") }
+        BigButton("Import backup", Modifier.fillMaxWidth()) { load.launch(arrayOf("*/*")) }
+        AutoBackupSettings()
+        PhotoBackupSettings(dao)
+    }
+    Section("Privacy") { LockSettings() }
     }
 }

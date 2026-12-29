@@ -141,18 +141,18 @@ private fun questionFor(dao: JournalDao, day: String): String? {
     var question by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) { question = writer.async { questionFor(dao, day) }.await() }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        if (part == 0 || part == 1) {
+        if (part == 0 || part == 1) Panel {
         MoodPicker(dao, day)
         question?.let {
             Text(it, style = MaterialTheme.typography.titleLarge)
             Saved(dao, "a_$day", "Your answer", 3)
         }
         }
-        if (part == 0 || part == 2) {
+        if (part == 0 || part == 2) Panel {
         Text("Three things I am grateful for", style = MaterialTheme.typography.titleLarge)
         for (i in 1..3) Saved(dao, "g${i}_$day", "Grateful for #$i")
         }
-        if (part == 0 || part == 3) {
+        if (part == 0 || part == 3) Panel {
         Text("Before sleep", style = MaterialTheme.typography.titleLarge)
         Saved(dao, "r_$day", "A short reflection on today", 3)
         }
