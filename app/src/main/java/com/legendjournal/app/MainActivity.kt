@@ -70,7 +70,7 @@ class MainActivity : ComponentActivity() {
         val app = applicationContext
         writer.launch { Reminders.schedule(app) }
         val startFlow = intent.getIntExtra("flow", 0)
-        val startTab = intent.getIntExtra("tab", if (intent.getBooleanExtra("prayer", false)) 4 else 0)
+        val startTab = intent.getIntExtra("tab", if (intent.getBooleanExtra("prayer", false)) 4 else 7)
         val dao = Db.get(this).dao()
         setContent {
             LegendTheme {
@@ -91,7 +91,7 @@ class MainActivity : ComponentActivity() {
     var flow by rememberSaveable { mutableIntStateOf(startFlow) }
     var day by rememberSaveable { mutableStateOf(LocalDate.now().toString()) }
     var tab by rememberSaveable { mutableIntStateOf(startTab) }
-    val section = if (tab <= 2) 0 else tab - 2
+    val section = if (tab <= 2 || tab == 7) 0 else tab - 2
     var lastToday by rememberSaveable { mutableStateOf(LocalDate.now().toString()) }
     LaunchedEffect(timesLeft.intValue) {
         // Coming back after midnight should show the new day.
@@ -106,7 +106,7 @@ class MainActivity : ComponentActivity() {
     }
     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
         Column(Modifier.weight(1f).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (tab <= 3) Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (tab <= 3 || tab == 7) Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 TextButton({ day = LocalDate.parse(day).minusDays(1).toString() }) { Text("◀") }
                 Column(Modifier.weight(1f).clickable { day = LocalDate.now().toString() }, horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(LocalDate.parse(day).format(DateTimeFormatter.ofPattern("EEEE, MMMM d")), style = MaterialTheme.typography.titleLarge)
@@ -114,19 +114,13 @@ class MainActivity : ComponentActivity() {
                 }
                 TextButton({ day = LocalDate.parse(day).plusDays(1).toString() }) { Text("▶") }
             } else Text(listOf("Prayers", "My Past", "Settings")[tab - 4], Modifier.padding(top = 16.dp), style = MaterialTheme.typography.headlineSmall)
-            if (tab <= 2 && !typing && day == LocalDate.now().toString()) {
-                val morning = LocalTime.now().hour < 15
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
-                    AssistChip({ flow = if (morning) 1 else 2 }, label = { Text(if (morning) "▶ Guide my morning" else "▶ Guide my evening") })
-                    AssistChip({ flow = if (morning) 2 else 1 }, label = { Text(if (morning) "Evening" else "Morning") })
-                }
-            }
             if (tab <= 2) TabRow(tab, containerColor = MaterialTheme.colorScheme.background) {
                 listOf("Timeline", "Journal", "Reflect").forEachIndexed { i, name -> Tab(tab == i, { tab = i }, text = { Text(name) }) }
             }
             Crossfade(day to tab, Modifier.weight(1f), label = "page") { (shownDay, shownTab) ->
                 Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     when (shownTab) {
+                        7 -> Today(dao, shownDay, { tab = 3 }) { flow = it }
                         0 -> Timeline(dao, shownDay)
                         1 -> Journal(dao, shownDay)
                         2 -> Reflect(dao, shownDay)
@@ -148,7 +142,7 @@ class MainActivity : ComponentActivity() {
         if (!typing) NavigationBar(windowInsets = WindowInsets(0, 0, 0, 0)) {
             listOf("Today" to R.drawable.nav_today, "Traits" to R.drawable.nav_traits, "Prayers" to R.drawable.nav_prayer,
                 "Past" to R.drawable.nav_past, "Settings" to R.drawable.nav_settings).forEachIndexed { i, (name, picture) ->
-                NavigationBarItem(section == i, { tab = if (i == 0) 0 else i + 2 },
+                NavigationBarItem(section == i, { tab = if (i == 0) 7 else i + 2 },
                     icon = { Icon(painterResource(picture), null) }, label = { Text(name) })
             }
         }
