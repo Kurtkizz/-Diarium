@@ -29,7 +29,7 @@ data class Hit(val date: String, val text: String)
         UNION ALL SELECT date FROM Page WHERE text != '' AND date BETWEEN :from AND :to
         UNION ALL SELECT substr(name, instr(name, '_') + 1, 10) AS date FROM Setting
             WHERE content != '' AND content != '0'
-            AND (name GLOB 'a_20*' OR name GLOB 'r_20*' OR name GLOB 'g[123]_20*' OR name GLOB 'task[123]_20*' OR name GLOB 'done_20*')
+            AND (name GLOB 'a_20*' OR name GLOB 'r_20*' OR name GLOB 'g[123]_20*' OR name GLOB 'task[123]_20*' OR name GLOB 'done_20*' OR name GLOB 'mood_20*' OR name GLOB 'photo_20*')
     ) WHERE date BETWEEN :from AND :to GROUP BY date ORDER BY date DESC""")
     fun logged(from: String, to: String): List<DayCount>
 
@@ -49,6 +49,8 @@ data class Hit(val date: String, val text: String)
 
     @Query("SELECT * FROM Entry WHERE date = :date ORDER BY minute, id") fun entriesNow(date: String): List<Entry>
 
+    @Query("SELECT * FROM Setting WHERE name GLOB :pattern AND content != '' ORDER BY name")
+    fun matching(pattern: String): List<Setting>
     @Delete fun delete(entry: Entry)
 }
 

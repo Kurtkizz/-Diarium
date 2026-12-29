@@ -46,7 +46,7 @@ private object Where {
         return
     }
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        listOf("Calendar", "Month", "Year", "Search", "On this day").forEachIndexed { i, name ->
+        listOf("Calendar", "Month", "Year", "Search", "On this day", "Mood").forEachIndexed { i, name ->
             FilterChip(Where.view == i, { Where.view = i }, label = { Text(name) })
         }
     }
@@ -55,7 +55,11 @@ private object Where {
         1 -> Month(dao)
         2 -> Year(dao)
         3 -> Search(dao)
-        else -> OnThisDay(dao)
+        4 -> OnThisDay(dao)
+        else -> {
+            Stepper(Where.month.format(MONTH), { Where.month = Where.month.minusMonths(1) }, { Where.month = Where.month.plusMonths(1) })
+            MoodChart(dao, Where.month)
+        }
     }
 }
 
@@ -221,7 +225,7 @@ private class DayData(val entries: List<Entry>, val page: String, val values: Ma
 @Composable private fun Day(dao: JournalDao, date: String, open: (String, Int) -> Unit) {
     val data = load(date) {
         val keys = listOf("q", "a", "g1", "g2", "g3", "r").map { "${it}_$date" } +
-            (1..3).map { "task${it}_$date" } + (0..7).map { "done_${date}_$it" } + (0..7).map { "quest_$it" }
+            listOf("mood_$date") + (1..3).map { "task${it}_$date" } + (0..7).map { "done_${date}_$it" } + (0..7).map { "quest_$it" }
         DayData(dao.entriesNow(date), dao.page(date) ?: "", keys.mapNotNull { k -> dao.setting(k)?.let { k to it } }.toMap())
     } ?: return
     fun value(key: String) = data.values["${key}_$date"].orEmpty()
@@ -230,7 +234,9 @@ private class DayData(val entries: List<Entry>, val page: String, val values: Ma
         item { Text(date, style = MaterialTheme.typography.titleLarge) }
         item { Heading("Timeline") { open(date, 0) } }
         items(data.entries) { Text("${clock(it.minute)}  ${it.text}") }
+        item { Text("Mood: " + (value("mood").toIntOrNull()?.let { FACES.getOrNull(it - 1) } ?: "—")) }
         item { Heading("Journal") { open(date, 1) } }
+        item { Column { Photos(dao, date, false) } }
         item { Text(data.page.ifBlank { "—" }) }
         item { Heading("Question, gratitude and reflection") { open(date, 2) } }
         item {

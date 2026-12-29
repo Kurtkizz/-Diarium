@@ -142,6 +142,7 @@ private fun questionFor(dao: JournalDao, day: String): String? {
     LaunchedEffect(Unit) { question = writer.async { questionFor(dao, day) }.await() }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (part == 0 || part == 1) {
+        MoodPicker(dao, day)
         question?.let {
             Text(it, style = MaterialTheme.typography.titleLarge)
             Saved(dao, "a_$day", "Your answer", 3)

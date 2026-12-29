@@ -63,6 +63,7 @@ class MainActivity : ComponentActivity() {
         locked = Pin.isSet(this)
         var opened = !locked
         enableEdgeToEdge()
+        loadLook(this)
         if (android.os.Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"), 1)
         val app = applicationContext
         writer.launch { Reminders.schedule(app) }
@@ -117,7 +118,14 @@ class MainActivity : ComponentActivity() {
                         0 -> Timeline(dao, shownDay)
                         1 -> Journal(dao, shownDay)
                         2 -> Reflect(dao, shownDay)
-                        3 -> Traits(dao, shownDay)
+                        3 -> {
+                            var goals by rememberSaveable { mutableStateOf(false) }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                FilterChip(!goals, { goals = false }, label = { Text("Quests") })
+                                FilterChip(goals, { goals = true }, label = { Text("Goals") })
+                            }
+                            if (goals) Goals(dao) else Traits(dao, shownDay)
+                        }
                         4 -> Prayers(dao, { day = LocalDate.now().toString(); tab = 2 }) { day = LocalDate.now().minusDays(1).toString(); tab = 0 }
                         5 -> Past(dao) { date, to -> day = date; tab = to }
                         else -> SettingsPage(dao)
@@ -195,7 +203,8 @@ class MainActivity : ComponentActivity() {
         Column {
             if (value.isBlank() && saved.isNotBlank()) ConfirmErase { saved = ""; writer.launch { dao.save(Page(day, "")) } }
             OutlinedTextField(value, { new -> text = new; if (new.isNotBlank()) { saved = new; writer.launch { dao.save(Page(day, new)) } } },
-                Modifier.fillMaxSize(), label = { Text("Write freely. It saves by itself.") })
+                Modifier.weight(1f).fillMaxWidth(), label = { Text("Write freely. It saves by itself.") })
+            Photos(dao, day)
         }
     }
 }
@@ -276,7 +285,17 @@ class MainActivity : ComponentActivity() {
     BigButton("Export readable backup", Modifier.fillMaxWidth()) { save.launch("my-journal-${LocalDate.now()}.json") }
     BigButton("Import backup", Modifier.fillMaxWidth()) { load.launch(arrayOf("*/*")) }
     Text(status)
+    Text("Colors", style = MaterialTheme.typography.titleLarge)
+    LOOKS.forEachIndexed { i, look ->
+        Row(Modifier.fillMaxWidth().clickable { saveLook(context, i) }, verticalAlignment = Alignment.CenterVertically) {
+            RadioButton(chosenLook == i, { saveLook(context, i) })
+            Box(Modifier.size(20.dp).background(look.back, CircleShape))
+            Box(Modifier.size(20.dp).background(look.accent, CircleShape))
+            Text("  " + look.name)
+        }
+    }
     AutoBackupSettings()
+    PhotoBackupSettings(dao)
     LockSettings()
     }
 }

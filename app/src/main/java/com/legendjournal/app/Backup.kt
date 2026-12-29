@@ -28,6 +28,12 @@ object Vault {
     fun random(size: Int) = ByteArray(size).also { SecureRandom().nextBytes(it) }
     fun key(password: String, salt: ByteArray): ByteArray = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
         .generateSecret(PBEKeySpec(password.toCharArray(), salt, 120_000, 256)).encoded
+    fun openBytes(data: ByteArray, key: ByteArray): ByteArray =
+        cipher(Cipher.DECRYPT_MODE, key, data.copyOfRange(19, 31)).doFinal(data.copyOfRange(31, data.size))
+    fun lockBytes(plain: ByteArray, key: ByteArray, salt: ByteArray): ByteArray {
+        val iv = random(12)
+        return MAGIC + salt + iv + cipher(Cipher.ENCRYPT_MODE, key, iv).doFinal(plain)
+    }
     private fun cipher(mode: Int, key: ByteArray, iv: ByteArray) = Cipher.getInstance("AES/GCM/NoPadding")
         .apply { init(mode, SecretKeySpec(key, "AES"), GCMParameterSpec(128, iv)) }
 
@@ -69,6 +75,17 @@ object AutoBackup {
             c.contentResolver.openOutputStream(file, "wt")!!.use { it.write(data) }
             list(c, tree).filterKeys { it.startsWith("legend-auto-") }.toSortedMap().values.toList()
                 .dropLast(14).forEach { DocumentsContract.deleteDocument(c.contentResolver, it) }
+            // Each photo is locked and saved once, not again every day.
+            val have = list(c, tree)
+            photoFolder(c).listFiles().orEmpty().forEach { photo ->
+                val target = "photo-${photo.name}.ljp"
+                if (target !in have) {
+                    val doc = DocumentsContract.createDocument(c.contentResolver, parent, "application/octet-stream", target)!!
+                    c.contentResolver.openOutputStream(doc)!!.use {
+                        it.write(Vault.lockBytes(photo.readBytes(), decode(prefs(c).getString("key", "")!!), decode(prefs(c).getString("salt", "")!!)))
+                    }
+                }
+            }
             "Last automatic backup: ${LocalDate.now()}"
         } catch (e: Exception) {
             "Backup failed. Turn it off and choose the folder again. (${e.message})"
@@ -76,7 +93,7 @@ object AutoBackup {
         prefs(c).edit().putString("status", status).apply()
     }
 
-    private fun list(c: Context, tree: Uri): Map<String, Uri> {
+    fun list(c: Context, tree: Uri): Map<String, Uri> {
         val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
         val columns = arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME)
         val found = mutableMapOf<String, Uri>()
