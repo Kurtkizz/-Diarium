@@ -39,7 +39,7 @@ object Pin {
 
 private fun fingerprint(context: Context, onSuccess: () -> Unit) {
     if (Build.VERSION.SDK_INT < 28) return
-    BiometricPrompt.Builder(context).setTitle("Unlock Legend Journal")
+    BiometricPrompt.Builder(context).setTitle("Unlock My Journal")
         .setNegativeButton("Use PIN", context.mainExecutor) { _, _ -> }
         .build()
         .authenticate(CancellationSignal(), context.mainExecutor, object : BiometricPrompt.AuthenticationCallback() {
@@ -60,7 +60,7 @@ private fun fingerprint(context: Context, onSuccess: () -> Unit) {
         dismissOnClickOutside = false, usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize()) {
             Column(Modifier.padding(32.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("Legend Journal is locked", style = MaterialTheme.typography.titleLarge)
+                Text("My Journal is locked", style = MaterialTheme.typography.titleLarge)
                 PinField(pin, "PIN") { pin = it; wrong = false }
                 if (wrong) Text("That PIN did not match.")
                 BigButton("Unlock", Modifier.fillMaxWidth()) { if (Pin.matches(context, pin)) onUnlock() else wrong = true }

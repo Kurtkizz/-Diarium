@@ -273,7 +273,7 @@ class MainActivity : ComponentActivity() {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
     Text("Version ${BuildConfig.VERSION_NAME}")
     BigButton("Check for update", Modifier.fillMaxWidth()) { scope.launch { update(context) { status = it } } }
-    BigButton("Export readable backup", Modifier.fillMaxWidth()) { save.launch("legend-journal-${LocalDate.now()}.json") }
+    BigButton("Export readable backup", Modifier.fillMaxWidth()) { save.launch("my-journal-${LocalDate.now()}.json") }
     BigButton("Import backup", Modifier.fillMaxWidth()) { load.launch(arrayOf("*/*")) }
     Text(status)
     AutoBackupSettings()
